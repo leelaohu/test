@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>讯飞语音转文字</title>
+    <!-- 引入CryptoJS（用于生成讯飞API签名，CDN方式） -->
+    <script src="https://cdn.jsdelivr.net/npm/crypto-js@4.2.0/crypto-js.min.js"></script>
+    <style>
+        .speech-container {
+            padding: 20px;
+            max-width: 800px;
+            margin: 0 auto;
+            background: #ffffff;
+        }
+
+        .btn-record {
+            padding: 10px 20px;
+            margin-right: 10px;
+            border: none;
+            border-radius: 4px;
+            background: #1890ff;
+            color: #fff;
+            cursor: pointer;
+            font-size: 14px;
+        }
+
+        .btn-record.stop {
+            background: #ff4d4f;
+        }
+
+        .btn-record:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+
+        .result-container {
+            margin-top: 20px;
+            padding: 15px;
+            border: 1px solid #eee;
+            border-radius: 4px;
+        }
+
+        .result-text {
+            margin: 10px 0 0;
+            line-height: 1.6;
+            color: #333;
+        }
+
+        .error-text {
+            margin-top: 15px;
+            color: #ff4d4f;
+        }
+    </style>
+</head>
+<body>
+    <div class="speech-container">
+        <h3>讯飞语音转文字</h3>
+
+        <button id="startBtn" class="btn-record">开始录音</button>
+        <button id="stopBtn" class="btn-record stop" disabled>停止录音</button>
+
+        <div class="result-container">
+            <h4>转写结果：</h4>
+            <p id="resultText" class="result-text"></p>
+        </div>
+
+        <div id="errorMsg" class="error-text"></div>
+    </div>
+
+    <!-- 转码Worker（内联方式，无需单独文件，简化部署） -->
+    <script id="transcodeWorker" type="javascript/worker">
+        /**
+         * 音频转码Worker：将Float32音频数据转为L16/16000Hz/单声道/raw格式（讯飞要求）
+         */
+        self.onmessage = async (e) => {
+            const audioData = e.data; // 接收主线程传递的原始音频数据（Float32Array）
+            try {
+                // 1. 重采样：44100Hz → 16000Hz（浏览器默认采样率适配）
+                const sourceSampleRate = 44100;
+                const targetSampleRate = 16000;
+                const resampledData = resampleAudio(audioData, sourceSampleRate, targetSampleRate);
+
+                // 2. Float32（-1~1）转为Int16（L16格式，-32767~32767）
+                const int16Data = float32ToInt16(resampledData);
+
+                // 3. Int16转为Uint8Array（小端字节序，讯飞API要求）
+                const uint8Data = int16ToUint8(int16Data);
+
+                // 4. 发送转码后的数据给主线程
+                self.postMessage(uint8Data);
+            } catch (err) {
+                console.error("音频转码失败：", err);
+                self.postMessage([]); // 转码失败发送空数组，避免主线程报错
+            }
+        };
+
+        /**
+         * 重采样：线性插值法（高效且满足语音识别需求）
+         * @param {Float32Array} data - 原始音频数据
+         * @param {number} sourceRate - 输入采样率
+         * @param {number} targetRate - 输出采样率
+         * @returns {Float32Array} 重采样后的数据
+         */
+        function resampleAudio(data, sourceRate, targetRate) {
+            if (sourceRate === targetRate) return data;
+            const targetLength = Math.round(data.length * (targetRate / sourceRate));
+            const result = new Float32Array(targetLength);
+            const ratio = data.length / targetLength;
+
+            for (let i = 0; i < targetLength; i++) {
+                const sourceIndex = i * ratio;
+                const floorIndex = Math.floor(sourceIndex);
+                const ceilIndex = Math.ceil(sourceIndex);
+
+                if (ceilIndex >= data.length) {
+                    result[i] = data[floorIndex];
+                    continue;
+                }
+
+                // 线性插值
+                const weight = sourceIndex - floorIndex;
+                result[i] = data[floorIndex] * (1 - weight) + data[ceilIndex] * weight;
+            }
+            return result;
+        }
+
+        /**
+         * Float32转Int16
+         * @param {Float32Array} data - 原始音频数据
+         * @returns {Int16Array} 转换后的数据
+         */
+        function float32ToInt16(data) {
+            const result = new Int16Array(data.length);
+            for (let i = 0; i < data.length; i++) {
+                const clamped = Math.max(-1, Math.min(1, data[i])); // 限制范围避免溢出
+                result[i] = Math.round(clamped * 32767); // 缩放至Int16范围
+            }
+            return result;
+        }
+
+        /**
+         * Int16转Uint8Array（小端字节序）
+         * @param {Int16Array} data - Int16格式数据
+         * @returns {Uint8Array} 转换后的数据
+         */
+        function int16ToUint8(data) {
+            const result = new Uint8Array(data.length * 2);
+            for (let i = 0; i < data.length; i++) {
+                result[i * 2] = data[i] & 0xff; // 低字节
+                result[i * 2 + 1] = (data[i] >> 8) & 0xff; // 高字节
+            }
+            return result;
+        }
+    </script>
+
+    <!-- AudioWorklet处理器（内联方式，无需单独文件） -->
+    <script id="audioProcessor" type="text/javascript">
+        /**
+         * AudioWorklet处理器：采集原始音频数据并发送给主线程
+         */
+        class IatAudioProcessor extends AudioWorkletProcessor {
+            process(inputs) {
+                // 采集单声道音频数据（inputs[0][0]为第一声道数据）
+                const audioData = inputs[0][0];
+                // 发送原始音频数据给主线程
+                this.port.postMessage(audioData.slice());
+                return true; // 持续运行
+            }
+        }
+
+        // 注册处理器（名称需与主线程创建时一致）
+        registerProcessor('iat-audio-processor', IatAudioProcessor);
+    </script>
+
+    <script>
+        // 讯飞API配置（替换为你的个人信息！）
+        const XUNFEI_CONFIG = {
+            APPID: "e3621f9a",
+            API_KEY: "4415e702088f05281751a376c27ce81b",
+            API_SECRET: "MzE5MjU0MTJkMThiMzUyNWVkZGZmNmQy",
+            WS_URL: "wss://iat-api.xfyun.cn/v2/iat",
+            HOST: "iat-api.xfyun.cn",
+        };
+
+        // 全局状态变量（对应Vue的data）
+        let state = {
+            isRecording: false,
+            audioContext: null,
+            workletNode: null,
+            transcodeWorker: null,
+            websocket: null,
+            transcribeResult: "",
+            errorMsg: "",
+            audioData: [],
+            sendInterval: null,
+        };
+
+        // DOM元素缓存
+        const dom = {
+            startBtn: document.getElementById('startBtn'),
+            stopBtn: document.getElementById('stopBtn'),
+            resultText: document.getElementById('resultText'),
+            errorMsg: document.getElementById('errorMsg'),
+        };
+
+        // 初始化转码Worker（页面加载时执行，对应Vue的created）
+        function initTranscodeWorker() {
+            // 从内联脚本创建Worker
+            const workerScript = document.getElementById('transcodeWorker').textContent;
+            const blob = new Blob([workerScript], { type: 'application/javascript' });
+            const workerUrl = URL.createObjectURL(blob);
+            state.transcodeWorker = new Worker(workerUrl);
+
+            // 接收转码后的数据
+            state.transcodeWorker.onmessage = (e) => {
+                const data = e.data;
+                if (!data || data.length === 0) return;
+                // 兼容类数组，转为标准数组后拼接（避免e.data is not iterable错误）
+                const audioChunk = Array.isArray(data) ? data : Array.from(data);
+                state.audioData = state.audioData.concat(audioChunk);
+            };
+        }
+
+        // 生成讯飞WebSocket签名（认证核心）
+        function generateWsUrl() {
+            return new Promise((resolve) => {
+                const date = new Date().toUTCString(); // RFC1123格式时间
+                const signatureOrigin = `host: ${XUNFEI_CONFIG.HOST}\ndate: ${date}\nGET /v2/iat HTTP/1.1`;
+                
+                // HMAC-SHA256加密 + Base64编码
+                const signature = CryptoJS.HmacSHA256(signatureOrigin, XUNFEI_CONFIG.API_SECRET)
+                    .toString(CryptoJS.enc.Base64);
+                
+                // 构建Authorization（Base64编码）
+                const authorizationOrigin = `api_key="${XUNFEI_CONFIG.API_KEY}", algorithm="hmac-sha256", headers="host date request-line", signature="${signature}"`;
+                const authorization = btoa(authorizationOrigin);
+
+                // 拼接最终WebSocket地址
+                const wsUrl = `${XUNFEI_CONFIG.WS_URL}?authorization=${authorization}&date=${encodeURIComponent(date)}&host=${XUNFEI_CONFIG.HOST}`;
+                resolve(wsUrl);
+            });
+        }
+
+        // 建立WebSocket连接（与讯飞API通信）
+        async function connectWebSocket() {
+            try {
+                const wsUrl = await generateWsUrl();
+                state.websocket = new WebSocket(wsUrl);
+
+                // 连接成功：发送初始化参数
+                state.websocket.onopen = () => {
+                    setErrorMsg("");
+                    const initParams = {
+                        common: { app_id: XUNFEI_CONFIG.APPID },
+                        business: {
+                            language: "zh_cn",
+                            domain: "iat",
+                            accent: "mandarin",
+                            ptt: 1, // 开启标点符号
+                        },
+                        data: { status: 0, format: "audio/L16;rate=16000", encoding: "raw", audio: "" },
+                    };
+                    state.websocket.send(JSON.stringify(initParams));
+
+                    // 定时发送音频数据（每40ms一次）
+                    state.sendInterval = setInterval(() => {
+                        sendAudioData();
+                    }, 40);
+                };
+
+                // 接收讯飞转写结果
+                state.websocket.onmessage = (e) => {
+                    const result = JSON.parse(e.data);
+                    console.log("讯飞返回结果：", result);
+
+                    // 错误处理
+                    if (result.code !== 0) {
+                        setErrorMsg(`讯飞API错误：${result.code} - ${result.message}`);
+                        stopRecord();
+                        return;
+                    }
+
+                    // 解析转写文本
+                    if (result.data?.result) {
+                        const text = result.data.result.ws
+                            .map((item) => item.cw.map((c) => c.w).join(""))
+                            .join("");
+                        state.transcribeResult += text;
+                        updateResultText(); // 手动更新DOM
+                    }
+
+                    // 识别结束：关闭连接
+                    if (result.data?.status === 2) {
+                        state.websocket.close();
+                    }
+                };
+
+                // WebSocket错误
+                state.websocket.onerror = (err) => {
+                    setErrorMsg(`WebSocket错误：${err.message}`);
+                    stopRecord();
+                };
+
+                // WebSocket关闭
+                state.websocket.onclose = () => {
+                    clearInterval(state.sendInterval);
+                    state.sendInterval = null;
+                };
+            } catch (err) {
+                setErrorMsg(`签名生成失败：${err.message}`);
+                stopRecord();
+            }
+        }
+
+        // 发送音频数据到讯飞API
+        function sendAudioData() {
+            if (!state.websocket || state.websocket.readyState !== 1) return;
+
+            // 限制缓存长度，避免数据堆积
+            if (state.audioData.length > 10240) {
+                state.audioData = state.audioData.slice(-5120);
+                console.warn("音频数据堆积，已清理旧数据");
+            }
+
+            // 每次发送1280字节（讯飞推荐分片大小）
+            const sendData = state.audioData.splice(0, 1280);
+            if (sendData.length === 0) return;
+
+            // 发送音频帧
+            const audioFrame = {
+                data: {
+                    status: state.isRecording ? 1 : 2, // 1-中间帧，2-结束帧
+                    format: "audio/L16;rate=16000",
+                    encoding: "raw",
+                    audio: arrayToBase64(sendData),
+                },
+            };
+            state.websocket.send(JSON.stringify(audioFrame));
+
+            // 录音停止：清空剩余数据
+            if (!state.isRecording) {
+                state.audioData = [];
+            }
+        }
+
+        // Uint8数组转Base64（讯飞API要求）
+        function arrayToBase64(arr) {
+            const binary = arr.map((byte) => String.fromCharCode(byte)).join("");
+            return btoa(binary);
+        }
+
+        // 初始化音频采集（AudioWorklet）
+        async function initAudio() {
+            try {
+                // 初始化音频上下文（兼容浏览器前缀）
+                state.audioContext = new (window.AudioContext || window.webkitAudioContext)({
+                    sampleRate: 44100,
+                });
+                await state.audioContext.resume();
+
+                // 加载AudioWorklet处理器（从内联脚本创建）
+                const processorScript = document.getElementById('audioProcessor').textContent;
+                const blob = new Blob([processorScript], { type: 'application/javascript' });
+                const processorUrl = URL.createObjectURL(blob);
+                await state.audioContext.audioWorklet.addModule(processorUrl);
+
+                // 创建AudioWorkletNode
+                state.workletNode = new AudioWorkletNode(
+                    state.audioContext,
+                    'iat-audio-processor'
+                );
+
+                // 获取麦克风权限
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    audio: { channelCount: 1 }, // 强制单声道
+                });
+
+                // 连接音频链路
+                const source = state.audioContext.createMediaStreamSource(stream);
+                source.connect(state.workletNode);
+                state.workletNode.connect(state.audioContext.destination);
+
+                // 接收AudioWorklet的原始音频，转发给转码Worker
+                state.workletNode.port.onmessage = (e) => {
+                    if (state.isRecording) {
+                        state.transcodeWorker.postMessage(e.data);
+                    }
+                };
+
+                // 建立WebSocket连接
+                await connectWebSocket();
+            } catch (err) {
+                let errorMsg = `音频初始化失败：${err.message}`;
+                if (err.name === "NotAllowedError") {
+                    errorMsg = "请允许麦克风权限后重试";
+                }
+                setErrorMsg(errorMsg);
+                stopRecord();
+            }
+        }
+
+        // 开始录音
+        function startRecord() {
+            if (state.isRecording) return;
+            state.isRecording = true;
+            state.transcribeResult = "";
+            state.errorMsg = "";
+            state.audioData = [];
+
+            // 更新DOM状态
+            dom.startBtn.disabled = true;
+            dom.stopBtn.disabled = false;
+            updateResultText();
+            setErrorMsg("");
+
+            // 初始化音频采集和WebSocket
+            initAudio();
+        }
+
+        // 停止录音
+        function stopRecord() {
+            if (!state.isRecording) return;
+            state.isRecording = false;
+
+            // 发送结束帧
+            if (state.websocket?.readyState === 1) {
+                sendAudioData();
+            }
+
+            // 清理资源
+            clearInterval(state.sendInterval);
+            state.sendInterval = null;
+            state.audioContext?.suspend();
+            state.workletNode?.disconnect();
+            state.websocket?.close();
+
+            // 更新DOM状态
+            dom.startBtn.disabled = false;
+            dom.stopBtn.disabled = true;
+        }
+
+        // 辅助函数：更新转写结果DOM
+        function updateResultText() {
+            dom.resultText.textContent = state.transcribeResult || "暂无结果";
+        }
+
+        // 辅助函数：设置错误信息
+        function setErrorMsg(msg) {
+            state.errorMsg = msg;
+            dom.errorMsg.textContent = msg;
+        }
+
+        // 页面加载完成后初始化
+        window.addEventListener('DOMContentLoaded', () => {
+            // 初始化转码Worker
+            initTranscodeWorker();
+
+            // 绑定按钮事件
+            dom.startBtn.addEventListener('click', startRecord);
+            dom.stopBtn.addEventListener('click', stopRecord);
+
+            // 页面卸载时清理资源（对应Vue的beforeDestroy）
+            window.addEventListener('beforeunload', () => {
+                stopRecord();
+                state.transcodeWorker?.terminate();
+                state.websocket?.close();
+            });
+        });
+    </script>
+</body>
+</html>
