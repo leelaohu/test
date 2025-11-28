@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+  </head>
+
+  <body>
+    <canvas
+      id="myCanvas"
+      width="500"
+      height="500"
+      style="background: black"
+    ></canvas>
+    <script>
+      const reg = /^1\d{10}$/;
+      console.log(reg.test("13552459935"));
+    </script>
+    <script>
+      const canvas = document.getElementById("myCanvas");
+      const ctx = canvas.getContext("2d");
+      let shapes = [];
+      let selectedShape = null;
+      let selectedAnchor = null;
+      let isDragging = false;
+      let startX = 0;
+      let startY = 0;
+
+      function Shape(points) {
+        this.points = points;
+        this.anchors = points.map(() => false);
+      }
+
+      Shape.prototype.draw = function () {
+        ctx.beginPath();
+        ctx.moveTo(this.points[0].x, this.points[0].y);
+        for (let i = 1; i < this.points.length; i++) {
+          ctx.lineTo(this.points[i].x, this.points[i].y);
+        }
+        ctx.closePath();
+        ctx.fillStyle = "rgba(199, 127, 127,0.5)";
+        ctx.lineWidth = 2;
+        ctx.fill();
+        for (let i = 0; i < this.points.length; i++) {
+          ctx.beginPath();
+          if (this.anchors[i]) {
+            ctx.arc(this.points[i].x, this.points[i].y, 5, 0, 2 * Math.PI);
+            ctx.fillStyle = "red";
+          } else {
+            // ctx.beginPath();
+            ctx.arc(this.points[i].x, this.points[i].y, 3, 0, 2 * Math.PI);
+            ctx.fillStyle = "green";
+          }
+          ctx.fill();
+        }
+      };
+
+      function addShape(points) {
+        shapes.push(new Shape(points));
+      }
+
+      function handleMouseDown(event) {
+        const rect = canvas.getBoundingClientRect();
+        startX = event.clientX - rect.left;
+        startY = event.clientY - rect.top;
+        for (let shape of shapes) {
+          shape.anchors = shape.points.map(() => false);
+          for (let i = 0; i < shape.points.length; i++) {
+            const dx = startX - shape.points[i].x;
+            const dy = startY - shape.points[i].y;
+            if (Math.sqrt(dx * dx + dy * dy) < 8) {
+              selectedAnchor = i;
+              shape.anchors[i] = true;
+              selectedShape = shape;
+              isDragging = true;
+              break;
+            }
+          }
+          if (selectedAnchor === null) {
+            ctx.beginPath();
+            ctx.moveTo(shape.points[0].x, shape.points[0].y);
+            for (let i = 1; i < shape.points.length; i++) {
+              ctx.lineTo(shape.points[i].x, shape.points[i].y);
+            }
+            ctx.closePath();
+            if (ctx.isPointInPath(startX, startY)) {
+              selectedShape = shape;
+              isDragging = true;
+              break;
+            }
+          }
+        }
+      }
+
+      function handleMouseMove(event) {
+        if (isDragging) {
+          const rect = canvas.getBoundingClientRect();
+          const mouseX = event.clientX - rect.left;
+          const mouseY = event.clientY - rect.top;
+          if (selectedAnchor !== null) {
+            selectedShape.points[selectedAnchor].x = mouseX;
+            selectedShape.points[selectedAnchor].y = mouseY;
+          } else {
+            const dx = mouseX - startX;
+            const dy = mouseY - startY;
+            for (let point of selectedShape.points) {
+              point.x += dx;
+              point.y += dy;
+            }
+            startX = mouseX;
+            startY = mouseY;
+          }
+          draw();
+        }
+      }
+
+      function handleMouseUp() {
+        isDragging = false;
+        selectedShape = null;
+        selectedAnchor = null;
+      }
+
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        for (let shape of shapes) {
+          shape.draw();
+        }
+      }
+
+      canvas.addEventListener("mousedown", handleMouseDown);
+      canvas.addEventListener("mousemove", handleMouseMove);
+      canvas.addEventListener("mouseup", handleMouseUp);
+
+      addShape([
+        { x: 50, y: 50 },
+        { x: 100, y: 100 },
+        { x: 150, y: 50 },
+        { x: 120, y: 58 },
+      ]);
+      addShape([
+        { x: 250, y: 100 },
+        { x: 300, y: 150 },
+        { x: 350, y: 100 },
+      ]);
+
+      draw();
+    </script>
+  </body>
+</html>

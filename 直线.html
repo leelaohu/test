@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Draggable Horizontal Lines on Canvas</title>
+    <style>
+      canvas {
+        border: 1px solid black;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="myCanvas" width="600" height="400"></canvas>
+    <script>
+      const canvas = document.getElementById("myCanvas");
+      const ctx = canvas.getContext("2d");
+
+      // 初始点组，每个点对应一条直线的y坐标
+      const lines = [
+        { x: 20, y: 100, isDragging: false },
+        { x: 20, y: 200, isDragging: false },
+        { x: 20, y: 300, isDragging: true },
+      ];
+
+      let isDragging = false;
+      let currentLineIndex = -1;
+
+      function drawLine(line) {
+        ctx.beginPath();
+        ctx.moveTo(0, line.y);
+        ctx.lineTo(canvas.width, line.y);
+        ctx.stroke();
+        console.log(line);
+        // 绘制锚点
+        if (line.isDragging) {
+          ctx.beginPath();
+          ctx.arc(line.x, line.y, 5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        lines.forEach(drawLine);
+        // console.log(lines);
+      }
+
+      function onMouseMove(event) {
+        if (isDragging) {
+          const rect = canvas.getBoundingClientRect();
+          const x = event.clientX - rect.left;
+          const y = event.clientY - rect.top;
+          lines[currentLineIndex].y = y;
+          lines[currentLineIndex].x = x;
+          draw();
+        }
+      }
+
+      function onMouseUp() {
+        isDragging = false;
+      }
+
+      function onMouseDown(event) {
+        const rect = canvas.getBoundingClientRect();
+        const x = event.clientX - rect.left;
+        const y = event.clientY - rect.top;
+        console.log(lines);
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          const distanceStart = Math.abs(y - (line.y - 5));
+          const distanceEnd = Math.abs(y - (line.y + 5));
+          line.isDragging = false;
+          if (distanceStart < 10 || distanceEnd < 10) {
+            isDragging = true;
+            currentLineIndex = i;
+            line.x = x;
+            line.isDragging = true;
+          }
+        }
+        draw();
+      }
+
+      canvas.addEventListener("mousedown", onMouseDown);
+      canvas.addEventListener("mousemove", onMouseMove);
+      canvas.addEventListener("mouseup", onMouseUp);
+
+      draw();
+    </script>
+  </body>
+</html>

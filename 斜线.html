@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Draggable Lines with Endpoints on Canvas</title>
+    <style>
+      canvas {
+        border: 1px solid black;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="myCanvas" width="600" height="400"></canvas>
+    <script>
+      const canvas = document.getElementById("myCanvas");
+      const ctx = canvas.getContext("2d");
+
+      // 每组两个点的坐标
+      const lines = [
+        {
+          p1: { x: 50, y: 50 },
+          p2: { x: 150, y: 150 },
+          isDraggingLine: false,
+          isDraggingPoint: false,
+        },
+        {
+          p1: { x: 200, y: 100 },
+          p2: { x: 300, y: 200 },
+          isDraggingLine: false,
+          isDraggingPoint: false,
+        },
+        {
+          p1: { x: 350, y: 50 },
+          p2: { x: 450, y: 150 },
+          isDraggingLine: false,
+          isDraggingPoint: false,
+        },
+      ];
+
+      let isDragging = false;
+      let currentLine = null;
+      let startPoint = { x: 0, y: 0 };
+
+      function drawLine(line) {
+        ctx.beginPath();
+        ctx.moveTo(line.p1.x, line.p1.y);
+        ctx.lineTo(line.p2.x, line.p2.y);
+        ctx.stroke();
+
+        // 绘制锚点
+        ctx.beginPath();
+        ctx.arc(line.p1.x, line.p1.y, 5, 0, Math.PI * 2);
+        ctx.arc(line.p2.x, line.p2.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        lines.forEach(drawLine);
+      }
+
+      function onMouseMove(event) {
+        if (isDragging) {
+          const rect = canvas.getBoundingClientRect();
+          const x = event.clientX - rect.left;
+          const y = event.clientY - rect.top;
+
+          if (currentLine.isDraggingPoint) {
+            // 拖动端点，改变斜率
+            currentLine[currentLine.isDraggingPoint === "p1" ? "p1" : "p2"].x =
+              x;
+            currentLine[currentLine.isDraggingPoint === "p1" ? "p1" : "p2"].y =
+              y;
+          } else if (currentLine.isDraggingLine) {
+            // 拖动整条线段
+            const dx = x - startPoint.x;
+            const dy = y - startPoint.y;
+            currentLine.p1.x += dx;
+            currentLine.p1.y += dy;
+            currentLine.p2.x += dx;
+            currentLine.p2.y += dy;
+            startPoint = { x, y };
+          }
+          draw();
+        }
+      }
+
+      function onMouseUp() {
+        isDragging = false;
+        currentLine.isDraggingLine = false;
+        currentLine.isDraggingPoint = false;
+      }
+
+      function onMouseDown(event) {
+        const rect = canvas.getBoundingClientRect();
+        const x = event.clientX - rect.left;
+        const y = event.clientY - rect.top;
+        startPoint = { x, y };
+
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          const dx1 = x - line.p1.x;
+          const dy1 = y - line.p1.y;
+          const distance1 = Math.sqrt(dx1 * dx1 + dy1 * dy1);
+          const dx2 = x - line.p2.x;
+          const dy2 = y - line.p2.y;
+          const distance2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
+
+          if (distance1 < 10) {
+            // 端点1
+            isDragging = true;
+            currentLine = line;
+            currentLine.isDraggingPoint = "p1";
+            break;
+          } else if (distance2 < 10) {
+            // 端点2
+            isDragging = true;
+            currentLine = line;
+            currentLine.isDraggingPoint = "p2";
+            break;
+          } else if (
+            isPointOnLine(x, y, line.p1.x, line.p1.y, line.p2.x, line.p2.y)
+          ) {
+            // 线段
+            isDragging = true;
+            currentLine = line;
+            currentLine.isDraggingLine = true;
+            break;
+          }
+        }
+
+        if (isDragging) {
+          draw();
+        }
+      }
+
+      function isPointOnLine(px, py, x1, y1, x2, y2) {
+        const EPSILON = 5; // Tolerance for detecting if the point is on the line
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const closestX = Math.min(x1, x2);
+        const closestY = Math.min(y1, y2);
+        const farthestX = Math.max(x1, x2);
+        const farthestY = Math.max(y1, y2);
+
+        if (px < closestX - EPSILON || px > farthestX + EPSILON) {
+          return false; // Outside of the line's x bounds
+        }
+
+        const closestYOnLine = (dy / dx) * (px - x1) + y1;
+        return Math.abs(py - closestYOnLine) < EPSILON;
+      }
+
+      canvas.addEventListener("mousedown", onMouseDown);
+      canvas.addEventListener("mousemove", onMouseMove);
+      canvas.addEventListener("mouseup", onMouseUp);
+
+      draw();
+    </script>
+  </body>
+</html>

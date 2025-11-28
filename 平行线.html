@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+  </head>
+
+  <body>
+    <canvas id="myCanvas" width="500" height="500"></canvas>
+    <script>
+      const canvas = document.getElementById("myCanvas");
+      const ctx = canvas.getContext("2d");
+      let points = [
+        { x: 200, y: 200 },
+        { x: 300, y: 300 },
+        { x: 120, y: 400 },
+      ];
+      let draggingPointIndex = null;
+      let isDraggingRegion = false;
+      let offsetX = 0;
+      let offsetY = 0;
+      let mouseDownX = 0;
+      let mouseDownY = 0;
+      function getDistance() {
+        const x = points[0].x - points[1].x;
+        const y = points[0].y - points[1].y;
+        return Math.sqrt(x * x + y * y);
+      }
+      function PointInPoly(pt, poly) {
+        for (var c = false, i = -1, l = poly.length, j = l - 1; ++i < l; j = i)
+          ((poly[i].y <= pt.y && pt.y < poly[j].y) ||
+            (poly[j].y <= pt.y && pt.y < poly[i].y)) &&
+            pt.x <
+              ((poly[j].x - poly[i].x) * (pt.y - poly[i].y)) /
+                (poly[j].y - poly[i].y) +
+                poly[i].x &&
+            (c = !c);
+        return c;
+      }
+      function getPoints() {
+        let distance = getDistance();
+        console.log(distance);
+        let x1 = points[0].x,
+          y1 = points[0].y,
+          x2 = points[1].x,
+          y2 = points[1].y,
+          x3 = points[2].x,
+          y3 = points[2].y;
+        // 计算给定线段的斜率
+        let dx = x2 - x1;
+        let dy = y2 - y1;
+        let m = dy / dx; // 斜率 // 计算新线段的端点
+        let x4, y4;
+        let x5, y5;
+        const dis = distance / 2.8;
+        if (dx !== 0) {
+          // 向右延伸
+          x4 = x3 + dis;
+          y4 = y3 + m * (x4 - x3);
+        } else {
+          // 垂直线段的情况
+          x4 = x3;
+          y4 = y3 + dis;
+        }
+        if (dx !== 0) {
+          // 向右延伸
+          x5 = x3 - dis;
+          y5 = y3 + m * (x5 - x3);
+        } else {
+          // 垂直线段的情况
+          x5 = x3;
+          y5 = y3 + dis;
+        }
+
+        return [
+          points[0],
+          points[1],
+          { x: x4, y: y4 },
+          points[2],
+          { x: x5, y: y5 },
+        ];
+      }
+      let rectPoints = getPoints();
+      function drawRegion() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const [p1, p2, p3, p4, p5] = rectPoints;
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.lineTo(p3.x, p3.y);
+        ctx.lineTo(p4.x, p4.y);
+        ctx.lineTo(p5.x, p5.y);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(128, 128, 128, 0.5)";
+        ctx.fill();
+        ctx.strokeStyle = "gray";
+        ctx.stroke();
+      }
+
+      function drawPoints() {
+        console.log(rectPoints);
+        rectPoints.forEach((point, index) => {
+          if (index == 2 || index === 4) return;
+          ctx.beginPath();
+          ctx.arc(point.x, point.y, 5, 0, 2 * Math.PI);
+          ctx.fillStyle = index === draggingPointIndex ? "red" : "blue";
+          ctx.fill();
+          ctx.strokeStyle = "black";
+          ctx.stroke();
+        });
+      }
+
+      function isPointInRegion(x, y) {
+        return PointInPoly({ x, y }, rectPoints);
+      }
+
+      canvas.addEventListener("mousedown", (e) => {
+        mouseDownX = e.clientX;
+        mouseDownY = e.clientY;
+        for (let i = 0; i < points.length; i++) {
+          const point = points[i];
+          const distance = Math.sqrt(
+            (point.x - mouseDownX) ** 2 + (point.y - mouseDownY) ** 2
+          );
+          if (distance < 10) {
+            draggingPointIndex = i;
+            break;
+          }
+        }
+        if (!draggingPointIndex && isPointInRegion(mouseDownX, mouseDownY)) {
+          isDraggingRegion = true;
+          const [p1] = points;
+          offsetX = mouseDownX - p1.x;
+          offsetY = mouseDownY - p1.y;
+        }
+      });
+
+      canvas.addEventListener("mousemove", (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const mouseX = e.clientX - rect.left;
+        const mouseY = e.clientY - rect.top;
+        if (draggingPointIndex !== null) {
+          points[draggingPointIndex] = { x: mouseX, y: mouseY };
+          rectPoints = getPoints();
+          drawRegion();
+          drawPoints();
+        } else if (isDraggingRegion) {
+          points = [
+            { x: mouseX - offsetX, y: mouseY - offsetY },
+            {
+              x: mouseX - offsetX + (points[1].x - points[0].x),
+              y: mouseY - offsetY + (points[1].y - points[0].y),
+            },
+            {
+              x: mouseX - offsetX + (points[2].x - points[0].x),
+              y: mouseY - offsetY + (points[2].y - points[0].y),
+            },
+          ];
+          rectPoints = getPoints();
+          drawRegion();
+          drawPoints();
+        }
+      });
+
+      canvas.addEventListener("mouseup", () => {
+        draggingPointIndex = null;
+        isDraggingRegion = false;
+      });
+
+      drawRegion();
+      drawPoints();
+    </script>
+  </body>
+</html>

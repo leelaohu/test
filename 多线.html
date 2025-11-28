@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Document</title>
+    <style>
+      canvas {
+        border: 1px solid black;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="myCanvas" width="600" height="400"></canvas>
+    <script>
+      const canvas = document.getElementById("myCanvas");
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width;
+      let isDragging = false;
+      let startPoint = { x: 0, y: 0 };
+      let radius = 5;
+      let currentPoint = null;
+      let currentShape = null;
+      class Point {
+        constructor(x, y) {
+          this.x = x;
+          this.y = y;
+          this.isOn = false;
+        }
+        setActive(val) {
+          this.isOn = val;
+          return this;
+        }
+        draw() {
+          ctx.beginPath();
+          if (this.isOn) {
+            ctx.fillStyle = "red";
+          } else {
+            ctx.fillStyle = "green";
+          }
+          ctx.arc(this.x, this.y, radius, 0, 2 * Math.PI);
+          ctx.fill();
+        }
+      }
+      const lineMode = {
+        straightLine: 1,
+        radial: 2,
+        lineSegment: 3,
+      };
+      class ManyLine {
+        constructor(options) {
+          this.points = options.points; // 初始点
+          this.scale = options.scale; // 分线比例
+          this.type = options.type; // 线段类型
+          this.lines = []; // 线段集合
+          this.scaleUnit = 0; // 比例为一的时候线段之间的距离
+          this.index = options.index; // 删除的时候用
+        }
+        isSelected() {
+          return currentShape === this;
+        }
+        getVertexs() {
+          // 顶点集合用来判断点是否在矩形内
+          return [...this.lines[1], this.lines[2][1], this.lines[2][0]];
+        }
+        getPoints() {
+          return this.points;
+        }
+        setPoint1(x, y) {
+          this.points.p1 = { x, y };
+        }
+        setPoint2(x, y) {
+          this.points.p2 = { x, y };
+        }
+        getLines() {
+          const { p1, p2 } = this.points;
+          const wDis = Math.max(Math.abs(p1.x - p2.x), 10); // 获取线段宽度
+          const hDis = Math.abs(p1.y - p2.y); // 获取线段宽度
+          const x1bgx2 = p1.x > p2.x;
+          this.scaleUnit = hDis;
+          this.lines[0] = [
+            { x: p1.x, y: p1.y },
+            { x: p2.x, y: p2.y },
+          ];
+          if (this.scale.length === 0) {
+            if (this.type === lineMode.straightLine) {
+              this.lines[1] = [
+                { x: 0, y: p1.y },
+                { x: w, y: p1.y },
+              ];
+              this.lines[2] = [
+                { x: 0, y: p2.y },
+                { x: w, y: p2.y },
+              ];
+            }
+            if (this.type === lineMode.radial) {
+              console.log("射线");
+              if (x1bgx2) {
+                console.log("射线");
+
+                this.lines[1] = [
+                  { x: 0, y: p1.y },
+                  { x: p1.x, y: p1.y },
+                ];
+                this.lines[2] = [
+                  { x: 0, y: p2.y },
+                  { x: p1.x, y: p2.y },
+                ];
+              } else {
+                console.log("射线");
+
+                this.lines[1] = [
+                  { x: 0, y: p1.y },
+                  { x: p2.x, y: p1.y },
+                ];
+                this.lines[2] = [
+                  { x: 0, y: p2.y },
+                  { x: p2.x, y: p2.y },
+                ];
+              }
+            }
+            if (this.type === lineMode.lineSegment) {
+              console.log("线段");
+              if (x1bgx2) {
+                this.lines[1] = [
+                  { x: p2.x, y: p1.y },
+                  { x: p1.x, y: p1.y },
+                ];
+                this.lines[2] = [
+                  { x: p2.x, y: p2.y },
+                  { x: p1.x, y: p2.y },
+                ];
+              } else {
+                this.lines[1] = [
+                  { x: p1.x, y: p1.y },
+                  { x: p2.x, y: p1.y },
+                ];
+                this.lines[2] = [
+                  { x: p1.x, y: p2.y },
+                  { x: p2.x, y: p2.y },
+                ];
+              }
+            }
+          }
+        }
+        draw() {
+          this.getLines();
+          this.drawPoint();
+          this.lines.forEach(this.drawLine);
+        }
+        drawLine(line, index) {
+          if (index < 3) {
+            ctx.beginPath();
+            ctx.setLineDash([5, 5]);
+            ctx.strokeStyle = "blue";
+            line.forEach((point, pIndex) => {
+              if (pIndex === 0) {
+                ctx.moveTo(point.x, point.y);
+              } else {
+                ctx.lineTo(point.x, point.y);
+              }
+            });
+            ctx.stroke();
+          }
+        }
+        drawPoint() {
+          if (!this.isSelected()) return;
+          const points = Object.values(this.points);
+          for (let i = 0; i < points.length; i++) {
+            if (currentPoint === i) {
+              new Point(points[i].x, points[i].y).setActive(true).draw();
+            } else {
+              new Point(points[i].x, points[i].y).setActive(false).draw();
+            }
+          }
+        }
+      }
+      const manyLineOptions = {
+        points: {
+          p1: { x: 50, y: 50 },
+          p2: { x: 150, y: 150 },
+        },
+        type: lineMode.straightLine,
+        scale: [],
+        index: 0,
+      };
+      const manyLineOptions1 = {
+        points: {
+          p1: { x: 160, y: 160 },
+          p2: { x: 200, y: 200 },
+        },
+        type: lineMode.lineSegment,
+        scale: [],
+        index: 1,
+      };
+      const ManyLines = [
+        new ManyLine(manyLineOptions),
+        new ManyLine(manyLineOptions1),
+      ];
+      function drawManyLines() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        for (let manyLines of ManyLines) {
+          manyLines.draw();
+        }
+      }
+      drawManyLines();
+      canvas.addEventListener("mousedown", onMouseDown);
+      canvas.addEventListener("mouseup", onMouseUp);
+      canvas.addEventListener("mousemove", onMouseMove);
+      function onMouseDown(event) {
+        const x = event.clientX;
+        const y = event.clientY;
+        startPoint = { x, y };
+        for (let manyLines of ManyLines) {
+          const points = manyLines.getPoints();
+          for (let i = 0; i < Object.values(points).length; i++) {
+            const point = Object.values(points)[i];
+            if (isPointInCircle({ x, y }, point)) {
+              currentPoint = i;
+              currentShape = manyLines;
+              isDragging = true;
+              drawManyLines();
+
+              break;
+            }
+          }
+          if (currentPoint === null) {
+            const rect = manyLines.getVertexs();
+            if (PointInPoly({ x, y }, rect)) {
+              isDragging = true;
+              currentShape = manyLines;
+              drawManyLines();
+              break;
+            }
+          }
+        }
+      }
+      function onMouseMove(event) {
+        const x = event.clientX;
+        const y = event.clientY;
+        let offsetX = x - startPoint.x;
+        let offsetY = y - startPoint.y;
+        if (!currentShape) return;
+        const { p1, p2 } = currentShape.getPoints();
+        if (isDragging) {
+          if (currentPoint !== null) {
+            if (currentPoint == 0) {
+              currentShape.setPoint1(p1.x + offsetX, p1.y + offsetY);
+            } else {
+              currentShape.setPoint2(p2.x + offsetX, p2.y + offsetY);
+            }
+          } else {
+            currentShape.setPoint1(p1.x + offsetX, p1.y + offsetY);
+            currentShape.setPoint2(p2.x + offsetX, p2.y + offsetY);
+          }
+          drawManyLines();
+          startPoint = { x, y };
+        }
+      }
+      function onMouseUp() {
+        isDragging = false;
+        currentPoint = null;
+        currentShape = null;
+      }
+      function PointInPoly(pt, poly) {
+        for (var c = false, i = -1, l = poly.length, j = l - 1; ++i < l; j = i)
+          ((poly[i].y <= pt.y && pt.y < poly[j].y) ||
+            (poly[j].y <= pt.y && pt.y < poly[i].y)) &&
+            pt.x <
+              ((poly[j].x - poly[i].x) * (pt.y - poly[i].y)) /
+                (poly[j].y - poly[i].y) +
+                poly[i].x &&
+            (c = !c);
+        return c;
+      }
+      function isPointInCircle(point, circle) {
+        return (
+          Math.hypot(point.x - circle.x, point.y - circle.y) <= 2.5 * radius
+        );
+      }
+    </script>
+  </body>
+</html>

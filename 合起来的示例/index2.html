@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Document</title>
+    <script src="./tool.js"></script>
+    <script src="./Point.js"></script>
+    <script src="./ManyLine.js"></script>
+    <script src="./Line.js"></script>
+    <script src="./DiagonalLine.js"></script>
+    <script src="./shape.js"></script>
+    <script src="./Parallellines.js"></script>
+    <style>
+      canvas {
+        border: 1px solid black;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="myCanvas" width="600" height="400"></canvas>
+    <select name="type" id="type" onchange="changeWidth()">
+      <option value="1">1</option>
+      <option value="2">2</option>
+      <option value="3">3</option>
+      <option value="4">4</option>
+      <option value="5">5</option>
+    </select>
+    <input id="color" type="color" onchange="changecolor()" />
+    <script>
+      const canvas = document.getElementById("myCanvas");
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width;
+      let isDragging = false;
+      let startPoint = { x: 0, y: 0 };
+      let radius = 5;
+      let currentPoint = null;
+      let currentShape = null;
+      let rgbaVal = "rgba(0,0,0,0.3)";
+      let configs = [
+        { point: { x: 20, y: 20 }, type: "line" },
+        { point: { x: 20, y: 60 }, type: "line" },
+        { point: { x: 20, y: 80 }, type: "line" },
+        {
+          points: {
+            p1: { x: 50, y: 50 },
+            p2: { x: 150, y: 150 },
+          },
+          lineMode: lineMode.straightLine,
+          scale: [0.2, 0.4, 0.5, 0.6, 0.8],
+
+          type: "manyLine",
+        },
+        {
+          points: {
+            p1: { x: 50, y: 200 },
+            p2: { x: 150, y: 250 },
+          },
+          lineMode: lineMode.radial,
+          scale: [0.2, 0.4, 0.5, 0.6, 0.8],
+
+          type: "manyLine",
+        },
+        {
+          points: {
+            p1: { x: 160, y: 160 },
+            p2: { x: 200, y: 200 },
+          },
+          lineMode: lineMode.lineSegment,
+          scale: [],
+          type: "manyLine",
+        },
+        {
+          p1: { x: 50, y: 50 },
+          p2: { x: 150, y: 150 },
+          lineMode: lineMode.straightLine,
+          type: "diagonalLine",
+        },
+        {
+          p1: { x: 200, y: 100 },
+          p2: { x: 300, y: 200 },
+          lineMode: lineMode.radial,
+          type: "diagonalLine",
+        },
+        {
+          p1: { x: 486, y: 169 },
+          p2: { x: 442, y: 229 },
+          lineMode: lineMode.lineSegment,
+          type: "diagonalLine",
+        },
+        {
+          points: [
+            { x: 50, y: 50 },
+            { x: 100, y: 100 },
+            { x: 150, y: 50 },
+            { x: 120, y: 58 },
+          ],
+          type: "shape",
+        },
+        {
+          points: [
+            { x: 250, y: 100 },
+            { x: 300, y: 150 },
+            { x: 350, y: 100 },
+          ],
+          type: "shape",
+        },
+        {
+          lineMode: lineMode.straightLine,
+          points: [
+            { x: 200, y: 200 },
+            { x: 300, y: 300 },
+            { x: 120, y: 400 },
+          ],
+          type: "parallelLines",
+        },
+        {
+          lineMode: lineMode.lineSegment,
+
+          points: [
+            { x: 200, y: 200 },
+            { x: 100, y: 300 },
+            { x: 120, y: 400 },
+          ],
+          type: "parallelLines",
+        },
+        {
+          lineMode: lineMode.radial,
+          points: [
+            { x: 200, y: 200 },
+            { x: 100, y: 100 },
+            { x: 120, y: 400 },
+          ],
+          type: "parallelLines",
+        },
+      ];
+      let shapes;
+      function getShapes() {
+        shapes = configs.map((config, index) => {
+          config.index = index;
+          if (config.type === "line") return new Line(config);
+          if (config.type === "manyLine") return new ManyLine(config);
+          if (config.type === "diagonalLine") return new DiagonalLine(config);
+          if (config.type === "shape") return new Shape(config);
+          if (config.type === "parallelLines") return new ParallelLines(config);
+        });
+      }
+      getShapes();
+      drawShapes();
+      function changeWidth() {
+        var selectElement = document.getElementById("type");
+        var selectedOption = selectElement.options[selectElement.selectedIndex];
+        var selectedValue = selectedOption.value;
+        var selectedText = selectedOption.text;
+        ctx.lineWidth = selectedValue * 1;
+        drawShapes();
+      }
+      function changecolor() {
+        var selectElement = document.getElementById("color");
+        ctx.fillStyle = selectElement.value;
+        ctx.strokeStyle = selectElement.value;
+        rgbaVal = hexToRgb(selectElement.value);
+        drawShapes();
+      }
+      // 绘制
+      function drawShapes() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        for (let shape of shapes.reverse()) {
+          shape.draw();
+        }
+        // TODO:这个可以在页面销毁的时候统一操作
+        if (currentShape && currentShape.getNewOptions) {
+          // 这里能获取到当前改变的数据
+          configs.splice(currentShape.index, 1, currentShape.getNewOptions());
+          console.log(configs[currentShape.index]);
+        }
+      }
+      canvas.addEventListener("mousedown", onMouseDown);
+      canvas.addEventListener("mouseup", onMouseUp);
+      canvas.addEventListener("mousemove", onMouseMove);
+      function onMouseDown(event) {
+        const x = event.clientX;
+        const y = event.clientY;
+        startPoint = { x, y };
+        for (let shapeItem of shapes) {
+          // 多线
+          if (shapeItem instanceof ManyLine) {
+            const points = shapeItem.getPoints();
+            for (let i = 0; i < Object.values(points).length; i++) {
+              const point = Object.values(points)[i];
+              if (isPointInCircle({ x, y }, point)) {
+                currentPoint = i;
+                currentShape = shapeItem;
+                isDragging = true;
+                break;
+              }
+            }
+            if (currentPoint === null) {
+              const rect = shapeItem.getVertexs();
+              if (PointInPoly({ x, y }, rect)) {
+                isDragging = true;
+                currentShape = shapeItem;
+                break;
+              }
+            }
+          }
+          // 直线
+          if (shapeItem instanceof Line) {
+            const distanceStart = Math.abs(y - (shapeItem.p.y - radius));
+            const distanceEnd = Math.abs(y - (shapeItem.p.y + radius));
+            if (distanceStart < radius || distanceEnd < radius) {
+              shapeItem.p = { x, y };
+              currentPoint = 0;
+              isDragging = true;
+              currentShape = shapeItem;
+              break;
+            }
+          }
+          //  射线
+          if (shapeItem instanceof DiagonalLine) {
+            if (isPointInCircle({ x, y }, shapeItem.p1)) {
+              // 端点1
+              isDragging = true;
+              currentShape = shapeItem;
+              currentPoint = 0;
+              break;
+            } else if (isPointInCircle({ x, y }, shapeItem.p2)) {
+              // 端点2
+              isDragging = true;
+              currentShape = shapeItem;
+              currentPoint = 1;
+
+              break;
+            } else if (
+              isPointOnLine(
+                x,
+                y,
+                shapeItem.p1.x,
+                shapeItem.p1.y,
+                shapeItem.p2.x,
+                shapeItem.p2.y
+              )
+            ) {
+              // 线段
+              isDragging = true;
+              currentShape = shapeItem;
+              currentPoint = null;
+              break;
+            }
+          }
+          //  形状
+          if (shapeItem instanceof Shape) {
+            for (let i = 0; i < shapeItem.points.length; i++) {
+              if (isPointInCircle({ x, y }, shapeItem.points[i])) {
+                currentPoint = i;
+                currentShape = shapeItem;
+                isDragging = true;
+                break;
+              }
+            }
+            if (currentPoint === null) {
+              if (
+                PointInPoly(
+                  { x: startPoint.x, y: startPoint.y },
+                  shapeItem.points
+                )
+              ) {
+                currentShape = shapeItem;
+                currentPoint = null;
+                isDragging = true;
+                break;
+              }
+            }
+          }
+          // 平行线
+          if (shapeItem instanceof ParallelLines) {
+            for (let i = 0; i < shapeItem.points.length; i++) {
+              const point = shapeItem.points[i];
+              if (isPointInCircle({ x, y }, point)) {
+                currentPoint = i;
+                currentShape = shapeItem;
+                isDragging = true;
+                break;
+              }
+              if (currentPoint === null) {
+                if (PointInPoly({ x, y }, shapeItem.linePoints)) {
+                  currentShape = shapeItem;
+                  currentPoint = null;
+                  isDragging = true;
+                  break;
+                }
+              }
+            }
+          }
+        }
+        drawShapes();
+      }
+      function onMouseMove(event) {
+        // return;
+        const x = event.clientX;
+        const y = event.clientY;
+        let offsetX = x - startPoint.x;
+        let offsetY = y - startPoint.y;
+        if (!currentShape) return;
+        if (isDragging) {
+          if (currentShape instanceof ManyLine) {
+            const { p1, p2 } = currentShape.getPoints();
+            if (currentPoint !== null) {
+              if (currentPoint == 0) {
+                currentShape.setPoint1(p1.x + offsetX, p1.y + offsetY);
+              } else {
+                currentShape.setPoint2(p2.x + offsetX, p2.y + offsetY);
+              }
+            } else {
+              currentShape.setPoint1(p1.x + offsetX, p1.y + offsetY);
+              currentShape.setPoint2(p2.x + offsetX, p2.y + offsetY);
+            }
+          }
+          if (currentShape instanceof Line) {
+            currentShape.p.x = currentShape.p.x + offsetX;
+            currentShape.p.y = currentShape.p.y + offsetY;
+          }
+          if (currentShape instanceof DiagonalLine) {
+            if (currentPoint !== null) {
+              // 拖动端点，改变斜率
+              currentShape["p" + (currentPoint + 1)].x = x;
+              currentShape["p" + (currentPoint + 1)].y = y;
+            } else {
+              currentShape.p1.x = currentShape.p1.x + offsetX;
+              currentShape.p1.y = currentShape.p1.y + offsetY;
+              currentShape.p2.x = currentShape.p2.x + offsetX;
+              currentShape.p2.y = currentShape.p2.y + offsetY;
+            }
+          }
+          if (
+            currentShape instanceof Shape ||
+            currentShape instanceof ParallelLines
+          ) {
+            if (currentPoint !== null) {
+              currentShape.points[currentPoint].x = x;
+              currentShape.points[currentPoint].y = y;
+            } else {
+              for (let point of currentShape.points) {
+                point.x += offsetX;
+                point.y += offsetY;
+              }
+            }
+          }
+          drawShapes();
+          startPoint = { x, y };
+        }
+      }
+      function onMouseUp() {
+        isDragging = false;
+        currentPoint = null;
+        currentShape = null;
+      }
+    </script>
+  </body>
+</html>
